@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognition
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModelIdentifier
+import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOptions
+import com.google.mlkit.vision.digitalink.recognition.Ink
 import tw.edu.pu.csim.eric.s1140328.ui.theme.S1140328Theme
 
 class MainActivity : ComponentActivity() {
@@ -84,6 +92,65 @@ fun ExamScreen(modifier: Modifier = Modifier) {
     // 已完成的筆畫，以及正在畫的這一筆
     val strokes = remember { mutableStateListOf<List<InkPoint>>() }
     val currentStroke = remember { mutableStateListOf<InkPoint>() }
+
+    // 塗鴉辨識模型
+    val model = remember {
+        val identifier =
+            DigitalInkRecognitionModelIdentifier.fromLanguageTag("zxx-Zsym-x-autodraw")!!
+        DigitalInkRecognitionModel.builder(identifier).build()
+    }
+    val modelManager = remember { RemoteModelManager.getInstance() }
+    val recognizer = remember {
+        DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).build())
+    }
+
+    // 開啟 App 時先下載模型，離開時釋放辨識器
+    DisposableEffect(Unit) {
+        modelManager.download(model, DownloadConditions.Builder().build())
+        onDispose { recognizer.close() }
+    }
+
+    // 辨識塗鴉，並比對是否與題目相符
+    fun recognize() {
+        if (strokes.isEmpty()) {
+            message = "請先塗鴉"
+            return
+        }
+        val target = selected
+        if (target == null) {
+            message = "請先點選左方動物"
+            return
+        }
+
+        val drawing = strokes.toList()
+        val ink = buildInk(drawing)
+        message = "辨識中..."
+
+        modelManager.isModelDownloaded(model)
+            .onSuccessTask { downloaded ->
+                if (downloaded) {
+                    recognizer.recognize(ink)
+                } else {
+                    message = "模型下載中，請稍候..."
+                    modelManager.download(model, DownloadConditions.Builder().build())
+                        .onSuccessTask { recognizer.recognize(ink) }
+                }
+            }
+            .addOnSuccessListener { result ->
+                // 等待期間若已清除或改畫，就不顯示舊結果
+                if (strokes.toList() == drawing) {
+                    val answer = result.candidates.firstOrNull()?.text ?: "無法辨識"
+                    message = if (answer.equals(target.english, ignoreCase = true)) {
+                        "辨識結果: $answer，答對了！"
+                    } else {
+                        "辨識結果: $answer，與題目不符！"
+                    }
+                }
+            }
+            .addOnFailureListener { e ->
+                message = "辨識失敗: ${e.message}"
+            }
+    }
 
     Row(modifier = modifier.fillMaxSize()) {
         // 左方：標題、題目、可上下捲動的動物圖片
@@ -128,7 +195,7 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                 .padding(end = 20.dp, bottom = 16.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { }) {
+                Button(onClick = { recognize() }) {
                     Text("辨識")
                 }
                 Spacer(modifier = Modifier.width(20.dp))
@@ -199,4 +266,17 @@ fun DrawScope.drawInkStroke(points: List<InkPoint>) {
         color = Color.Black,
         style = Stroke(width = penWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
+}
+
+// 將筆畫轉換成 ML Kit 需要的 Ink 格式
+fun buildInk(strokes: List<List<InkPoint>>): Ink {
+    val inkBuilder = Ink.builder()
+    strokes.forEach { points ->
+        val strokeBuilder = Ink.Stroke.builder()
+        points.forEach {
+            strokeBuilder.addPoint(Ink.Point.create(it.position.x, it.position.y, it.time))
+        }
+        inkBuilder.addStroke(strokeBuilder.build())
+    }
+    return inkBuilder.build()
 }
