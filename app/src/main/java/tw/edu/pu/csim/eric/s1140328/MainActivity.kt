@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -59,6 +64,9 @@ const val HINT = "請在畫布塗鴉，再按「辨識」"
 
 @Composable
 fun ExamScreen(modifier: Modifier = Modifier) {
+    // 目前點選的動物，null 代表尚未點選
+    var selected by remember { mutableStateOf<Animal?>(null) }
+
     Row(modifier = modifier.fillMaxSize()) {
         // 左方：標題、題目、可上下捲動的動物圖片
         Column(
@@ -68,7 +76,10 @@ fun ExamScreen(modifier: Modifier = Modifier) {
         ) {
             Text("動物塗鴉 (鍾明諺)")
             Spacer(modifier = Modifier.height(20.dp))
-            Text("上下捲動，點選動物")
+            Text(
+                text = selected?.let { "請畫出 ${it.chinese} (${it.english})" }
+                    ?: "上下捲動，點選動物"
+            )
             Spacer(modifier = Modifier.height(16.dp))
 
             Column(
@@ -83,6 +94,7 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
+                            .clickable { selected = animal }
                     )
                 }
             }
